@@ -27,3 +27,5 @@ Package: `com.criminalmusic.app`
 
 
 Build workflow updated: Android SDK packages are installed explicitly before Gradle compilation.
+
+APK workflow is also registered on the default branch so pushes can trigger CI.
