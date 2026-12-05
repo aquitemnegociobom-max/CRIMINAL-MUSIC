@@ -24,3 +24,6 @@ MVP inicial em desenvolvimento na branch `feature/android-mvp`.
 O workflow em `.github/workflows/build-apk.yml` prepara o ambiente Android e executa `gradle assembleDebug`. Quando o workflow for executado com sucesso, o APK ficará disponível como artefato `criminal-music-debug-apk` na execução do GitHub Actions.
 
 Package: `com.criminalmusic.app`
+
+
+Build workflow updated: Android SDK packages are installed explicitly before Gradle compilation.
