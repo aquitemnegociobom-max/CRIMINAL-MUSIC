@@ -3,7 +3,7 @@ name: Build Criminal Music APK
 on:
   workflow_dispatch:
   push:
-    branches: [ main, feature/android-mvp ]
+    branches: [ main, feature/android-mvp, feature/black-red-functional-library ]
 
 jobs:
   build:
