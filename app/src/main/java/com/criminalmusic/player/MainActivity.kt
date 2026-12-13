@@ -1,6 +1,7 @@
 package com.criminalmusic.player
 
 import android.app.Activity
+import android.app.AlertDialog
 import android.content.ComponentName
 import android.content.Intent
 import android.graphics.Color
@@ -26,16 +27,19 @@ import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.google.common.util.concurrent.ListenableFuture
 import java.util.concurrent.ExecutionException
+import org.json.JSONArray
+import org.json.JSONObject
 
 class MainActivity : Activity() {
-    private val bg = Color.rgb(18, 18, 18)
-    private val card = Color.rgb(40, 40, 40)
-    private val green = Color.rgb(29, 185, 84)
+    private val bg = Color.rgb(13, 13, 13)
+    private val card = Color.rgb(34, 34, 34)
+    private val green = Color.rgb(220, 20, 60)
     private val white = Color.WHITE
     private val muted = Color.rgb(179, 179, 179)
 
     private var controllerFuture: ListenableFuture<MediaController>? = null
     private var controller: MediaController? = null
+    private val storage by lazy { getSharedPreferences("criminal_music_library", MODE_PRIVATE) }
     private lateinit var trackTitle: TextView
     private lateinit var trackArtist: TextView
     private lateinit var playButton: Button
@@ -57,7 +61,7 @@ class MainActivity : Activity() {
     }
 
     private val playerListener = object : Player.Listener {
-        override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) = refreshPlayer()
+        override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) { saveCurrentToHistory(); refreshPlayer() }
         override fun onIsPlayingChanged(isPlaying: Boolean) = refreshPlayer()
         override fun onPlaybackStateChanged(playbackState: Int) = refreshPlayer()
         override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
@@ -123,8 +127,8 @@ class MainActivity : Activity() {
         rowOne.addView(quickTile("♫", "Suas músicas", green) { chooseLocalMusic() }, weighted())
         rowOne.addView(quickTile("▶", "Tocar por link", Color.rgb(112, 83, 160)) { urlInput.requestFocus() }, weighted())
         val rowTwo = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        rowTwo.addView(quickTile("♥", "Favoritas", Color.rgb(190, 65, 90)) { toast("Adicione músicas à fila para montar suas favoritas.") }, weighted())
-        rowTwo.addView(quickTile("◷", "Reproduzidas", Color.rgb(65, 120, 150)) { toast("Seu histórico aparecerá aqui conforme você ouvir.") }, weighted())
+        rowTwo.addView(quickTile("♥", "Favoritas", Color.rgb(150, 25, 55)) { openSavedItems("favorites", "Favoritas") }, weighted())
+        rowTwo.addView(quickTile("◷", "Reproduzidas", Color.rgb(90, 35, 55)) { openSavedItems("history", "Reproduzidas recentemente") }, weighted())
         quickGrid.addView(rowOne)
         quickGrid.addView(rowTwo)
         content.addView(quickGrid, match())
@@ -240,12 +244,15 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER
             setPadding(0, dp(8), 0, 0)
         }
+        val favorite = actionButton("♥", false)
+        favorite.setOnClickListener { toggleCurrentFavorite() }
         val previous = actionButton("⏮", false)
         previous.setOnClickListener { controller?.seekToPreviousMediaItem() }
         playButton = actionButton("▶  REPRODUZIR", true)
         playButton.setOnClickListener { togglePlayback() }
         val next = actionButton("⏭", false)
         next.setOnClickListener { controller?.seekToNextMediaItem() }
+        playerControls.addView(favorite, LinearLayout.LayoutParams(dp(48), dp(46)).apply { rightMargin = dp(6) })
         playerControls.addView(previous, LinearLayout.LayoutParams(dp(52), dp(46)).apply { rightMargin = dp(8) })
         playerControls.addView(playButton, LinearLayout.LayoutParams(0, dp(46), 1f).apply { rightMargin = dp(8) })
         playerControls.addView(next, LinearLayout.LayoutParams(dp(52), dp(46)))
@@ -372,6 +379,73 @@ class MainActivity : Activity() {
         val c = controller ?: return toast("O player ainda está iniciando.")
         if (c.isPlaying) c.pause() else if (c.mediaItemCount > 0) c.play() else return toast("Escolha uma música primeiro.")
         refreshPlayer()
+    }
+
+    private fun savedItems(key: String): JSONArray = try {
+        JSONArray(storage.getString(key, "[]") ?: "[]")
+    } catch (_: Exception) {
+        JSONArray()
+    }
+
+    private fun saveCurrentToHistory() {
+        val item = controller?.currentMediaItem ?: return
+        val uri = item.localConfiguration?.uri?.toString() ?: return
+        val title = item.mediaMetadata.title?.toString()?.takeIf { it.isNotBlank() } ?: "Faixa local"
+        val old = savedItems("history")
+        val updated = JSONArray()
+        updated.put(JSONObject().put("uri", uri).put("title", title))
+        for (i in 0 until old.length()) {
+            val entry = old.optJSONObject(i) ?: continue
+            if (entry.optString("uri") != uri && updated.length() < 50) updated.put(entry)
+        }
+        storage.edit().putString("history", updated.toString()).apply()
+    }
+
+    private fun toggleCurrentFavorite() {
+        val item = controller?.currentMediaItem ?: return toast("Escolha uma música primeiro.")
+        val uri = item.localConfiguration?.uri?.toString() ?: return toast("Não foi possível salvar este endereço.")
+        val title = item.mediaMetadata.title?.toString()?.takeIf { it.isNotBlank() } ?: "Faixa local"
+        val old = savedItems("favorites")
+        val updated = JSONArray()
+        var removed = false
+        for (i in 0 until old.length()) {
+            val entry = old.optJSONObject(i) ?: continue
+            if (entry.optString("uri") == uri) {
+                removed = true
+            } else {
+                updated.put(entry)
+            }
+        }
+        if (!removed) updated.put(JSONObject().put("uri", uri).put("title", title))
+        storage.edit().putString("favorites", updated.toString()).apply()
+        toast(if (removed) "Removida das favoritas." else "Adicionada às favoritas.")
+    }
+
+    private fun openSavedItems(key: String, heading: String) {
+        val stored = savedItems(key)
+        val entries = mutableListOf<Pair<String, String>>()
+        for (i in 0 until stored.length()) {
+            val entry = stored.optJSONObject(i) ?: continue
+            val uri = entry.optString("uri")
+            if (uri.isNotBlank()) entries.add(entry.optString("title", "Faixa") to uri)
+        }
+        if (entries.isEmpty()) return toast(if (key == "favorites") "Ainda não há músicas favoritas. Toque em ♥ durante uma música." else "Seu histórico aparecerá aqui quando você ouvir músicas.")
+        AlertDialog.Builder(this)
+            .setTitle(heading)
+            .setItems(entries.map { it.first }.toTypedArray()) { _, which ->
+                val (title, address) = entries[which]
+                val media = MediaItem.Builder()
+                    .setUri(Uri.parse(address))
+                    .setMediaMetadata(MediaMetadata.Builder().setTitle(title).build())
+                    .build()
+                controller?.let { player ->
+                    player.setMediaItem(media)
+                    player.prepare()
+                    player.play()
+                } ?: toast("O player ainda está iniciando.")
+            }
+            .setNegativeButton("Fechar", null)
+            .show()
     }
 
     private fun refreshPlayer() {
